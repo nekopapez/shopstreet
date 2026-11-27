@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>ShopStreet</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Join screen -->
+  <div id="join" class="overlay">
+    <div class="card join-card">
+      <h1>🛍️ ShopStreet</h1>
+      <p class="sub">Build the cutest shop on the street with your friends!</p>
+      <label>Your nickname</label>
+      <input id="name" maxlength="12" placeholder="e.g. Mia" autocomplete="off" />
+      <label>Your color</label>
+      <div id="colors" class="colors"></div>
+      <button id="createBtn" class="btn big pink">✨ Start a new street</button>
+      <div class="or">or join a friend</div>
+      <div class="row">
+        <input id="code" maxlength="4" placeholder="CODE" autocomplete="off" />
+        <button id="joinBtn" class="btn big blue">Join</button>
+      </div>
+      <p id="joinError" class="error"></p>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="topbar">
+      <div class="stat money">💰 <span id="money">$0</span></div>
+      <div class="stat level">
+        ⭐ Lv <span id="level">1</span>
+        <div class="xpbar"><div id="xpfill"></div></div>
+      </div>
+      <div class="stat code" id="codeBox" title="Click to copy invite link">🏠 Street <b id="streetCode">----</b> <span class="copy">📋</span></div>
+    </div>
+    <div id="trend" class="trend"></div>
+    <div id="goal" class="goal"></div>
+    <div id="leaders" class="leaders"></div>
+
+    <div class="bottombar">
+      <button id="chatBtn" class="btn round" title="Quick chat">💬</button>
+      <button id="storeBtn" class="btn pink hidden">🏪 Store menu</button>
+      <button id="actionBtn" class="btn action hidden"></button>
+    </div>
+    <div id="chatMenu" class="chatmenu hidden"></div>
+    <div id="toasts" class="toasts"></div>
+  </div>
+
+  <!-- Store panel -->
+  <div id="panel" class="overlay hidden">
+    <div class="card panel-card">
+      <button class="close" id="panelClose">✕</button>
+      <div id="panelBody"></div>
+    </div>
+  </div>
+
+  <!-- Level up -->
+  <div id="levelup" class="overlay hidden">
+    <div class="card levelup-card">
+      <div class="burst">🎉</div>
+      <h2>Level <span id="luLevel"></span>!</h2>
+      <div id="luUnlocks"></div>
+      <button class="btn big pink" id="luClose">Awesome!</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/shared/config.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
