@@ -33,6 +33,8 @@ class Room {
     this.autoOrderAcc = 0;
     this.trend = { cat: pick(Object.keys(C.CATEGORIES)), until: Date.now() + TREND_EVERY_MS };
     this.emptySince = null;
+    this.rush = { until: 0, next: Date.now() + rand(180, 300) * 1000 };
+    this.badgeAcc = 0;
   }
 
   // ---------- players ----------
@@ -52,6 +54,8 @@ class Room {
       money: C.START_MONEY, xp: 0, level: 1,
       stores: [], chat: null, connected: true, leftAt: null,
       lastMove: Date.now(),
+      stats: { sold: 0, earned: 0, wishes: 0, vips: 0, rungup: 0, helped: 0, hired: 0, decor: 0 },
+      badges: [], outfits: [], hat: null, pet: null,
     };
     this.players.set(p.id, p);
     return p;
@@ -97,6 +101,7 @@ class Room {
       lot, ownerId: owner.id, name: owner.name + "'s Shop", tier: 0, rating: 3,
       shelves: [], stock: {}, autoOrder: false, cashiers: 0, stockers: 0,
       queue: [], checkout: null, sales: 0, customersInside: 0,
+      decor: [], floor: 0, training: 0,
     };
     this.stores[lot] = s;
     this.applyTier(s);
@@ -137,7 +142,8 @@ class Room {
     const tierBonus = 1 + s.tier * 0.7;
     const stocked = s.shelves.filter((sh) => sh.q > 0).length / s.shelves.length;
     const trending = s.shelves.some((sh) => sh.p && sh.q > 0 && C.productById[sh.p].cat === this.trend.cat) ? 1.4 : 1;
-    return tierBonus * (0.25 + stocked) * (s.rating / 3) * trending;
+    const decor = 1 + s.decor.reduce((a, id) => a + C.decorById[id].appeal, 0);
+    return tierBonus * (0.25 + stocked) * (s.rating / 3) * trending * decor;
   }
 
   // ---------- player actions (all checked here so nobody can cheat) ----------
@@ -199,7 +205,7 @@ class Room {
         sh.q += n; s.stock[sh.p] = have - n;
         this.addXp(p, n * 2);
         const owner = this.players.get(s.ownerId);
-        if (owner !== p) this.addXp(owner, n);
+        if (owner !== p) { this.addXp(owner, n); p.stats.helped++; }
         this.fx(s.layout.shelves[d.shelf].x, s.layout.shelves[d.shelf].y - 20, '+' + n + ' stocked', '#7dd6ff');
         return;
       }
@@ -225,6 +231,7 @@ class Room {
         if (p.money < W.cost) return this.toast(p, `You need $${W.cost}.`, 'bad');
         p.money -= W.cost;
         if (d.kind === 'cashier') s.cashiers++; else s.stockers++;
+        p.stats.hired++;
         const spot = s.layout.door;
         this.workers.push({ id: 'w' + this.nextId++, lot, kind: d.kind, x: spot.x, y: spot.y, state: 'idle', shelf: -1, carry: null, t: 0 });
         this.toast(p, `${W.icon} ${W.name} hired!`, 'good');
@@ -248,6 +255,50 @@ class Room {
         const s = this.ownedStore(p, lot); if (!s) return;
         if (p.level < C.AUTO_ORDER_LEVEL) return this.toast(p, `Auto-order unlocks at level ${C.AUTO_ORDER_LEVEL}.`, 'bad');
         s.autoOrder = !s.autoOrder;
+        return;
+      }
+      case 'decor': {
+        const s = this.ownedStore(p, lot); if (!s) return;
+        const D = C.decorById[d.id]; if (!D || s.decor.includes(D.id)) return;
+        if (p.level < D.level) return this.toast(p, `Reach level ${D.level} for the ${D.name}.`, 'bad');
+        if (p.money < D.cost) return this.toast(p, `You need $${D.cost}.`, 'bad');
+        p.money -= D.cost;
+        s.decor.push(D.id);
+        p.stats.decor++;
+        this.toast(p, `${D.icon} ${D.name} added! Your store looks amazing.`, 'good');
+        return;
+      }
+      case 'floor': {
+        const s = this.ownedStore(p, lot); if (!s) return;
+        if (Number.isInteger(d.i) && d.i >= 0 && d.i < C.FLOORS.length) s.floor = d.i;
+        return;
+      }
+      case 'train': {
+        const s = this.ownedStore(p, lot); if (!s) return;
+        const T = C.TRAINING[s.training];
+        if (!T) return this.toast(p, 'Your team is fully trained!');
+        if (p.level < T.level) return this.toast(p, `Reach level ${T.level} for more training.`, 'bad');
+        if (p.money < T.cost) return this.toast(p, `You need $${T.cost}.`, 'bad');
+        p.money -= T.cost;
+        s.training++;
+        this.toast(p, '🎓 Workers trained! They work faster now.', 'good');
+        return;
+      }
+      case 'buyOutfit': {
+        const O = C.outfitById[d.id]; if (!O || p.outfits.includes(O.id)) return;
+        if (p.level < O.level) return this.toast(p, `Reach level ${O.level} for the ${O.name}.`, 'bad');
+        if (p.money < O.cost) return this.toast(p, `You need $${O.cost}.`, 'bad');
+        p.money -= O.cost;
+        p.outfits.push(O.id);
+        p[O.slot] = O.id;
+        this.toast(p, `${O.icon} You got the ${O.name}!`, 'good');
+        return;
+      }
+      case 'wear': {
+        if (d.slot !== 'hat' && d.slot !== 'pet') return;
+        if (d.id === null) { p[d.slot] = null; return; }
+        const O = C.outfitById[d.id];
+        if (O && O.slot === d.slot && p.outfits.includes(O.id)) p[d.slot] = O.id;
         return;
       }
       case 'rename': {
@@ -417,9 +468,9 @@ class Room {
     if (dist(front, s.layout.queueSpot(0)) > 6) return; // still walking up
     // Who is ringing up? A cashier, or any player standing at the register.
     let helper = null, speed = 0;
-    if (s.cashiers > 0) speed = 1 / 1.6;
+    if (s.cashiers > 0) speed = 1 / (s.training ? C.TRAINING[s.training - 1].checkout : C.BASE_CHECKOUT);
     for (const p of this.players.values()) {
-      if (p.connected && dist(p, s.layout.cashierSpot) < 50) { helper = p; speed = Math.max(speed, 1 / 0.9); }
+      if (p.connected && dist(p, s.layout.cashierSpot) < 50) { helper = p; speed = Math.max(speed, 1 / C.PLAYER_CHECKOUT); }
     }
     if (!speed) return;
     if (!s.checkout || s.checkout.npc !== front.id) s.checkout = { npc: front.id, t: 0 };
@@ -433,11 +484,18 @@ class Room {
     let tip = 0;
     if (front.gotWish) tip = Math.round(3 + C.productById[front.wish].price * 0.5);
     const owner = this.players.get(s.ownerId);
-    if (owner) { owner.money += total + tip; this.addXp(owner, total + tip); }
-    if (helper && helper !== owner) this.addXp(helper, Math.ceil(total / 4));
+    if (owner) {
+      owner.money += total + tip; this.addXp(owner, total + tip);
+      owner.stats.sold += items; owner.stats.earned += total + tip;
+      if (front.gotWish) owner.stats.wishes++;
+      if (front.vip) owner.stats.vips++;
+    }
+    if (helper) helper.stats.rungup++;
+    if (helper && helper !== owner) { this.addXp(helper, Math.ceil(total / 4)); helper.stats.helped++; }
     s.sales += items;
     s.rating = Math.min(5, s.rating + (front.gotWish ? 0.08 : 0.04));
-    this.fx(s.layout.register.x, s.layout.register.y - 18, '+$' + (total + tip) + (tip ? ' (tip!)' : ''), front.vip ? '#ffd700' : '#2ecc71');
+    this.io.to(this.code).emit('fx', { x: s.layout.register.x, y: s.layout.register.y - 18, text: '+$' + (total + tip) + (tip ? ' (tip!)' : ''),
+      color: front.vip ? '#ffd700' : '#2ecc71', sale: s.ownerId });
     front.basket = [];
     s.queue.shift();
     s.checkout = null;
@@ -449,7 +507,7 @@ class Room {
     const s = this.stores[w.lot];
     if (!s) { w.dead = true; return; }
     const L = s.layout;
-    const speed = 85;
+    const speed = s.training ? C.TRAINING[s.training - 1].stockSpeed : C.BASE_STOCK_SPEED;
     if (w.kind === 'cashier') { this.moveToward(w, L.cashierSpot.x, L.cashierSpot.y, speed, dt); return; }
 
     switch (w.state) {
@@ -490,6 +548,18 @@ class Room {
     }
   }
 
+  checkBadges() {
+    for (const p of this.players.values()) {
+      const vals = { ...p.stats, level: p.level, stores: p.stores.length };
+      for (const b of C.BADGES) {
+        if (p.badges.includes(b.id) || (vals[b.stat] || 0) < b.goal) continue;
+        p.badges.push(b.id);
+        p.money += b.reward;
+        if (p.connected) this.io.to(p.socketId).emit('badge', { id: b.id });
+      }
+    }
+  }
+
   autoOrder() {
     for (const s of this.stores) {
       if (!s || !s.autoOrder) continue;
@@ -525,7 +595,12 @@ class Room {
     // More (and better) stores bring more shoppers to the street
     const stores = this.stores.filter(Boolean);
     const appealSum = stores.reduce((a, s) => a + this.appeal(s), 0);
-    const perSecond = 0.15 + 0.2 * appealSum;
+    if (now > this.rush.next) {
+      this.rush = { until: now + 45000, next: now + rand(240, 420) * 1000 };
+      this.io.to(this.code).emit('toast', { text: '🚌 RUSH HOUR! Tons of shoppers are coming for 45 seconds!', kind: 'trend' });
+    }
+    const rushing = now < this.rush.until;
+    const perSecond = (0.15 + 0.2 * appealSum) * (rushing ? 2.5 : 1);
     this.spawnAcc += perSecond * dt;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
@@ -540,6 +615,8 @@ class Room {
 
     this.autoOrderAcc += dt;
     if (this.autoOrderAcc > 2) { this.autoOrderAcc = 0; this.autoOrder(); }
+    this.badgeAcc += dt;
+    if (this.badgeAcc > 1) { this.badgeAcc = 0; this.checkBadges(); }
 
     this.broadcast(now);
   }
@@ -547,16 +624,19 @@ class Room {
   broadcast(now) {
     const snap = {
       trend: this.trend.cat,
+      rush: now < this.rush.until ? Math.ceil((this.rush.until - now) / 1000) : 0,
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, color: p.color, x: Math.round(p.x), y: Math.round(p.y),
         level: p.level, xp: p.xp, money: p.money, stores: p.stores, online: p.connected,
         chat: p.chat ? p.chat.text : null,
+        hat: p.hat, pet: p.pet, outfits: p.outfits, badges: p.badges, stats: p.stats,
       })),
       stores: this.stores.filter(Boolean).map((s) => ({
         lot: s.lot, owner: s.ownerId, name: s.name, tier: s.tier, rating: Math.round(s.rating * 10) / 10,
         shelves: s.shelves.map((sh) => [sh.p, sh.q]), stock: s.stock, autoOrder: s.autoOrder,
         cashiers: s.cashiers, stockers: s.stockers, sales: s.sales, queue: s.queue.length,
         checkout: s.checkout ? Math.min(1, s.checkout.t) : 0,
+        decor: s.decor, floor: s.floor, training: s.training,
       })),
       npcs: this.npcs.map((n) => [
         n.id, Math.round(n.x), Math.round(n.y), n.look, n.vip ? 1 : 0,

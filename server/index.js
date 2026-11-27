@@ -46,8 +46,16 @@ io.on('connection', (socket) => {
     reply({ ok: true, code, id: p.id, x: p.x, y: p.y });
   });
 
-  for (const type of ['move', 'chat', 'claim', 'setShelf', 'fill', 'order', 'hire', 'upgrade', 'autoOrder', 'rename']) {
+  for (const type of ['move', 'chat', 'claim', 'setShelf', 'fill', 'order', 'hire', 'upgrade', 'autoOrder', 'rename', 'decor', 'floor', 'train', 'buyOutfit', 'wear']) {
     socket.on(type, (d) => { if (room) room.handle(room.playerBySocket(socket.id), type, d); });
+  }
+
+  // Testing helper, only on when the server is started with SS_DEV=1 (never on the live site)
+  if (process.env.SS_DEV === '1') {
+    socket.on('dev', () => {
+      const p = room && room.playerBySocket(socket.id);
+      if (p) { p.money += 100000; room.addXp(p, C.xpForLevel(p.level)); }
+    });
   }
 
   socket.on('disconnect', () => { if (room) room.disconnect(socket.id); });

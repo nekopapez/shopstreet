@@ -8,7 +8,7 @@
     START_MONEY: 100,
     PLAYER_SPEED: 170,         // pixels per second
     NPC_SPEED: 65,
-    MAX_NPCS: 70,
+    MAX_NPCS: 90,
     SHELF_CAP: 8,
     PACK_SIZE: 10,             // items per stock order
     TICK_MS: 100,              // server updates 10x per second
@@ -72,6 +72,59 @@
     },
     AUTO_ORDER_LEVEL: 5,       // unlocks the "Manager" auto-order switch
 
+    // Worker training makes cashiers and stockers faster (per store)
+    TRAINING: [
+      { level: 4,  cost: 500,   checkout: 1.25, stockSpeed: 100 },
+      { level: 8,  cost: 2500,  checkout: 0.95, stockSpeed: 120 },
+      { level: 12, cost: 10000, checkout: 0.7,  stockSpeed: 145 },
+    ],
+    BASE_CHECKOUT: 1.6, BASE_STOCK_SPEED: 85, PLAYER_CHECKOUT: 0.9,
+
+    // Decorations make a store prettier AND bring in more shoppers (appeal bonus)
+    DECOR: [
+      { id: 'plant',    name: 'Potted Plant',  icon: '🪴', level: 2,  cost: 150,   appeal: 0.08 },
+      { id: 'balloons', name: 'Balloons',      icon: '🎈', level: 3,  cost: 300,   appeal: 0.1 },
+      { id: 'lights',   name: 'Fairy Lights',  icon: '💡', level: 5,  cost: 700,   appeal: 0.12 },
+      { id: 'teddy',    name: 'Giant Teddy',   icon: '🧸', level: 7,  cost: 1500,  appeal: 0.15 },
+      { id: 'flowers',  name: 'Flower Arch',   icon: '🌸', level: 9,  cost: 4000,  appeal: 0.2 },
+      { id: 'disco',    name: 'Disco Ball',    icon: '🪩', level: 11, cost: 9000,  appeal: 0.25 },
+      { id: 'fountain', name: 'Fountain',      icon: '⛲', level: 14, cost: 25000, appeal: 0.3 },
+      { id: 'statue',   name: 'Golden Statue', icon: '🗽', level: 17, cost: 70000, appeal: 0.4 },
+    ],
+    FLOORS: ['#fff7fb', '#f3f0ff', '#effbf5', '#fff8e8', '#eef7ff', '#fdeef0'],
+
+    // Things for your avatar (bought once, wear any time)
+    OUTFITS: [
+      { id: 'bow',     slot: 'hat', name: 'Cute Bow',     icon: '🎀', level: 1,  cost: 50 },
+      { id: 'cap',     slot: 'hat', name: 'Ball Cap',     icon: '🧢', level: 2,  cost: 120 },
+      { id: 'flower',  slot: 'hat', name: 'Flower Crown', icon: '🌼', level: 3,  cost: 250 },
+      { id: 'sunhat',  slot: 'hat', name: 'Sun Hat',      icon: '👒', level: 5,  cost: 500 },
+      { id: 'tophat',  slot: 'hat', name: 'Top Hat',      icon: '🎩', level: 8,  cost: 1500 },
+      { id: 'crown',   slot: 'hat', name: 'Royal Crown',  icon: '👑', level: 15, cost: 30000 },
+      { id: 'puppy',   slot: 'pet', name: 'Puppy',        icon: '🐶', level: 4,  cost: 800 },
+      { id: 'kitten',  slot: 'pet', name: 'Kitten',       icon: '🐱', level: 6,  cost: 1200 },
+      { id: 'bunny',   slot: 'pet', name: 'Bunny',        icon: '🐰', level: 9,  cost: 3000 },
+      { id: 'unicorn', slot: 'pet', name: 'Baby Unicorn', icon: '🦄', level: 16, cost: 40000 },
+    ],
+
+    // Badges: earned automatically, each pays a bonus
+    BADGES: [
+      { id: 'firstsale', icon: '🛒', name: 'First Sale!',       desc: 'Sell your first item',          stat: 'sold',    goal: 1,      reward: 25 },
+      { id: 'sold100',   icon: '📈', name: 'Busy Shop',         desc: 'Sell 100 items',                stat: 'sold',    goal: 100,    reward: 200 },
+      { id: 'sold1000',  icon: '🏆', name: 'Shopkeeper Star',   desc: 'Sell 1,000 items',              stat: 'sold',    goal: 1000,   reward: 2500 },
+      { id: 'earn1k',    icon: '💵', name: 'Thousandaire',      desc: 'Earn $1,000 total',             stat: 'earned',  goal: 1000,   reward: 100 },
+      { id: 'earn100k',  icon: '💰', name: 'Big Money',         desc: 'Earn $100,000 total',           stat: 'earned',  goal: 100000, reward: 5000 },
+      { id: 'wish10',    icon: '💭', name: 'Wish Granter',      desc: 'Grant 10 shopper wishes',       stat: 'wishes',  goal: 10,     reward: 300 },
+      { id: 'vip5',      icon: '🤩', name: 'VIP Favorite',      desc: 'Serve 5 VIP shoppers',          stat: 'vips',    goal: 5,      reward: 500 },
+      { id: 'rungup50',  icon: '🧾', name: 'Speedy Cashier',    desc: 'Ring up 50 customers yourself', stat: 'rungup',  goal: 50,     reward: 300 },
+      { id: 'helper',    icon: '🤝', name: 'Good Friend',       desc: 'Help at a friend\'s store 10 times', stat: 'helped', goal: 10, reward: 300 },
+      { id: 'hire1',     icon: '👩‍💼', name: 'The Boss',          desc: 'Hire your first worker',        stat: 'hired',   goal: 1,      reward: 100 },
+      { id: 'decor3',    icon: '🎨', name: 'Interior Designer', desc: 'Buy 3 decorations',             stat: 'decor',   goal: 3,      reward: 400 },
+      { id: 'stores3',   icon: '🏙️', name: 'Business Empire',   desc: 'Own 3 stores',                  stat: 'stores',  goal: 3,      reward: 10000 },
+      { id: 'lvl10',     icon: '⭐', name: 'Rising Star',       desc: 'Reach level 10',                stat: 'level',   goal: 10,     reward: 1000 },
+      { id: 'lvl20',     icon: '🌟', name: 'Legend',            desc: 'Reach level 20',                stat: 'level',   goal: 20,     reward: 20000 },
+    ],
+
     CHAT: ['Hi! 👋', 'Nice shop! 😍', 'Help me restock! 📦', 'Come visit my store!', 'Level up! 🎉', 'LOL 😂', 'Thanks! 💖', 'Bye! 👋'],
     COLORS: ['#ff6fb5', '#7d6bff', '#33c3a1', '#ff9f43', '#4aa8ff', '#e84393'],
   };
@@ -81,6 +134,10 @@
 
   CONFIG.productById = {};
   for (const p of CONFIG.PRODUCTS) CONFIG.productById[p.id] = p;
+  CONFIG.decorById = {};
+  for (const d of CONFIG.DECOR) CONFIG.decorById[d.id] = d;
+  CONFIG.outfitById = {};
+  for (const o of CONFIG.OUTFITS) CONFIG.outfitById[o.id] = o;
 
   // Where lot number i sits in the world. Lots 0-5 face down from the north, 6-11 face up from the south.
   CONFIG.WORLD_W = CONFIG.MARGIN * 2 + 6 * CONFIG.LOT_W + 5 * CONFIG.LOT_GAP;
@@ -121,6 +178,8 @@
       cashierSpot: P(t.w - 40, 62),
       queueSpot: (i) => P(t.w - 40 - i * 26, 18),
       stockroom: P(32, t.h - 26),
+      decorSpots: [P(14, 100), P(t.w - 14, 100), P(14, t.h - 60), P(t.w - 14, t.h - 30),
+        P(t.w * 0.55, t.h - 14), P(t.w - 14, (100 + t.h - 30) / 2), P(t.w * 0.8, t.h - 14), P(14, (100 + t.h - 60) / 2)],
       idleSpot: P(70, t.h - 26),
       shelves,
       dir,

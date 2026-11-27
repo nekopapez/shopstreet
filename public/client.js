@@ -25,6 +25,31 @@
   try { key = sessionStorage.getItem('ss_key'); } catch {}
   if (!key) { key = Math.random().toString(36).slice(2) + Date.now().toString(36); try { sessionStorage.setItem('ss_key', key); } catch {} }
 
+  // ---------- sound effects (made with code, no files needed) ----------
+  let muted = store.get('ss_mute') === '1';
+  let actx = null;
+  function beep(notes, type = 'sine', vol = 0.12) {
+    if (muted) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      let t = actx.currentTime;
+      for (const [freq, len] of notes) {
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.type = type; o.frequency.value = freq;
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+        o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + len);
+        t += len * 0.6;
+      }
+    } catch {}
+  }
+  const sfx = {
+    coin: () => beep([[988, 0.08], [1319, 0.18]], 'square', 0.05),
+    level: () => beep([[523, 0.12], [659, 0.12], [784, 0.12], [1047, 0.3]], 'triangle', 0.15),
+    badge: () => beep([[784, 0.1], [988, 0.1], [1175, 0.25]], 'triangle', 0.12),
+    pop: () => beep([[600, 0.06]], 'sine', 0.08),
+    bad: () => beep([[220, 0.15]], 'sawtooth', 0.04),
+  };
+
   // ---------- join screen ----------
   $('name').value = store.get('ss_name') || '';
   const params = new URLSearchParams(location.search);
@@ -70,8 +95,12 @@
 
   // ---------- messages from the server ----------
   socket.on('state', (s) => { snap = s; });
-  socket.on('toast', (t) => toast(t.text, t.kind));
-  socket.on('fx', (f) => fxList.push({ ...f, born: performance.now() }));
+  socket.on('toast', (t) => { toast(t.text, t.kind); if (t.kind === 'bad') sfx.bad(); else if (t.kind === 'good') sfx.pop(); });
+  socket.on('fx', (f) => { fxList.push({ ...f, born: performance.now() }); if (f.sale && f.sale === myId) sfx.coin(); });
+  socket.on('badge', (d) => {
+    const b = C.BADGES.find((x) => x.id === d.id);
+    if (b) { toast(`${b.icon} Badge earned: ${b.name}! +${money(b.reward)}`, 'good'); sfx.badge(); }
+  });
   socket.on('levelup', (d) => {
     $('luLevel').textContent = d.level;
     $('luUnlocks').innerHTML = d.unlocked.length ? '<div class="muted">New products unlocked:</div>' + d.unlocked.map((u) => `<div>${u}</div>`).join('') : '';
@@ -80,10 +109,15 @@
     for (const w of Object.values(C.WORKERS)) if (w.level === d.level) extras.push(w.icon + ' Hire: ' + w.name);
     C.EXTRA_LOTS.forEach((l, i) => { if (l.level === d.level) extras.push(`🏙️ Open your ${i === 0 ? '2nd' : '3rd'} store`); });
     if (d.level === C.AUTO_ORDER_LEVEL) extras.push('🤖 Auto-order stock');
+    for (const x of C.DECOR) if (x.level === d.level) extras.push(x.icon + ' Decoration: ' + x.name);
+    for (const x of C.OUTFITS) if (x.level === d.level) extras.push(x.icon + ' Closet: ' + x.name);
+    for (const x of C.TRAINING) if (x.level === d.level) extras.push('🎓 Worker training');
+    sfx.level();
     $('luUnlocks').innerHTML += extras.map((u) => `<div>${u}</div>`).join('');
     $('levelup').classList.remove('hidden');
   });
   $('luClose').onclick = () => $('levelup').classList.add('hidden');
+  $('levelup').addEventListener('pointerdown', (e) => { if (e.target.id === 'levelup') $('levelup').classList.add('hidden'); });
 
   function toast(text, kind = 'info') {
     const el = document.createElement('div');
@@ -182,17 +216,28 @@
   };
 
   // ---------- store panel ----------
-  let panelLot = null;
+  let panelLot = null, panelMode = null;
   function openPanel(lot) {
     const p = myPlayer();
     if (!p || !p.stores.length) return;
+    panelMode = 'store';
     panelLot = p.stores.includes(lot) ? lot : p.stores[0];
     $('panel').classList.remove('hidden');
     renderPanel(true);
   }
-  function closePanel() { $('panel').classList.add('hidden'); panelLot = null; }
+  function openCloset() {
+    panelMode = 'closet'; panelLot = -1;
+    $('panel').classList.remove('hidden');
+    renderPanel(true);
+  }
+  function closePanel() { $('panel').classList.add('hidden'); panelLot = null; panelMode = null; }
   $('panelClose').onclick = closePanel;
   $('panel').addEventListener('pointerdown', (e) => { if (e.target.id === 'panel') closePanel(); });
+  $('closetBtn').onclick = () => openCloset();
+  const muteBtn = $('muteBtn');
+  const showMute = () => { muteBtn.textContent = muted ? '🔇' : '🔊'; };
+  showMute();
+  muteBtn.onclick = () => { muted = !muted; store.set('ss_mute', muted ? '1' : '0'); showMute(); sfx.pop(); };
   $('storeBtn').onclick = () => { const s = storeAtMe(); openPanel(s && s.owner === myId ? s.lot : null); };
 
   const stars = (r) => '★'.repeat(Math.round(r)) + '☆'.repeat(5 - Math.round(r));
@@ -200,6 +245,7 @@
   let panelSig = '';
   function renderPanel(force) {
     if (panelLot === null) return;
+    if (panelMode === 'closet') return renderCloset(force);
     const p = myPlayer(), s = storeByLot(panelLot);
     if (!p || !s) { closePanel(); return; }
     const focused = document.activeElement && document.activeElement.tagName === 'SELECT';
@@ -213,16 +259,18 @@
       h += '<div class="tabs">' + p.stores.map((l, i) => `<button data-tab="${l}" class="${l === s.lot ? 'on' : ''}">Store ${i + 1}</button>`).join('') + '</div>';
     }
     h += `<h2>${esc(s.name)} <button class="btn small" data-rename>✏️</button></h2>
-      <div class="muted">${tier.name} · <span style="color:#f5b301">${stars(s.rating)}</span> · ${s.sales} items sold</div>`;
+      <div class="muted">${tier.name} · <span style="color:#f5b301">${stars(s.rating)}</span> · ${s.sales} items sold</div>
+      <div class="jump">${[['shelves', '🧺 Shelves'], ['stock', '📦 Stock'], ['workers', '👩‍💼 Workers'], ['decorate', '🎨 Decorate'], ['grow', '🏗️ Grow']]
+        .map(([id, t]) => `<button data-jump="${id}">${t}</button>`).join('')}</div>`;
 
-    h += '<h3>🧺 Shelves</h3><div class="muted">Choose what each shelf sells, then walk to the shelf and press <b>E</b> (or tap the green button) to fill it.</div>';
+    h += '<h3 id="sec-shelves">🧺 Shelves</h3><div class="muted">Choose what each shelf sells, then walk to the shelf and press <b>E</b> (or tap the green button) to fill it.</div>';
     s.shelves.forEach(([prod, q], i) => {
       h += `<div class="shelfrow"><b>#${i + 1}</b><select data-shelf="${i}"><option value="">— empty —</option>` +
         unlocked.map((x) => `<option value="${x.id}" ${x.id === prod ? 'selected' : ''}>${x.icon} ${x.name} (${money(x.price)})</option>`).join('') +
         `</select><span class="q">${prod ? q + '/' + C.SHELF_CAP : ''}</span></div>`;
     });
 
-    h += `<h3>📦 Order stock</h3><div class="muted">Each box has ${C.PACK_SIZE} items and goes to your stockroom. 🔥 = trending now.</div><div class="grid">`;
+    h += `<h3 id="sec-stock">📦 Order stock</h3><div class="muted">Each box has ${C.PACK_SIZE} items and goes to your stockroom. 🔥 = trending now.</div><div class="grid">`;
     for (const x of C.PRODUCTS) {
       const locked = x.level > p.level;
       const cost = x.cost * C.PACK_SIZE;
@@ -234,7 +282,7 @@
     }
     h += '</div>';
 
-    h += '<h3>👩‍💼 Workers</h3><div class="workers">';
+    h += '<h3 id="sec-workers">👩‍💼 Workers</h3><div class="workers">';
     for (const [kind, W] of Object.entries(C.WORKERS)) {
       const have = kind === 'cashier' ? s.cashiers : s.stockers;
       const max = kind === 'cashier' ? W.max : s.tier + 1;
@@ -245,9 +293,24 @@
     }
     h += `<div class="worker"><b>🤖 Auto-order</b><div class="muted">Buys a new box when the stockroom runs low.</div>
       ${p.level < C.AUTO_ORDER_LEVEL ? `<div class="muted">🔒 Level ${C.AUTO_ORDER_LEVEL}</div>` :
-      `<button class="btn small ${s.autoOrder ? 'green' : ''}" data-auto>${s.autoOrder ? 'ON' : 'OFF'}</button>`}</div></div>`;
+      `<button class="btn small ${s.autoOrder ? 'green' : ''}" data-auto>${s.autoOrder ? 'ON' : 'OFF'}</button>`}</div>`;
+    const T = C.TRAINING[s.training];
+    h += `<div class="worker"><b>🎓 Training</b> <span class="muted">(${s.training}/${C.TRAINING.length})</span><div class="muted">Makes cashiers and stockers work faster.</div>
+      ${!T ? '<div class="muted">✅ Fully trained</div>' : p.level < T.level ? `<div class="muted">🔒 Level ${T.level}</div>` :
+      `<button class="btn small blue" data-train ${p.money < T.cost ? 'disabled' : ''}>Train ${money(T.cost)}</button>`}</div></div>`;
 
-    h += '<h3>🏗️ Grow your business</h3>';
+    h += '<h3 id="sec-decorate">🎨 Decorate</h3><div class="muted">Decorations bring in more shoppers!</div><div class="floors">' +
+      C.FLOORS.map((f, i) => `<button class="floorbtn ${i === s.floor ? 'on' : ''}" style="background:${f}" data-floor="${i}" title="Floor color"></button>`).join('') + '</div><div class="grid">';
+    for (const x of C.DECOR) {
+      const owned = s.decor.includes(x.id), locked = x.level > p.level;
+      h += `<div class="prod ${locked ? 'locked' : ''}"><div class="ic">${x.icon}</div><div class="nm">${x.name}</div>
+        <div class="pr">+${Math.round(x.appeal * 100)}% shoppers</div>
+        ${owned ? '<div class="muted">✅ In your store</div>' : locked ? `<div class="muted">🔒 Level ${x.level}</div>` :
+        `<button class="btn small green" data-decor="${x.id}" ${p.money < x.cost ? 'disabled' : ''}>Buy ${money(x.cost)}</button>`}</div>`;
+    }
+    h += '</div>';
+
+    h += '<h3 id="sec-grow">🏗️ Grow your business</h3>';
     if (next) {
       h += `<div class="upgrade"><b>Upgrade to ${next.name}</b> — ${next.shelves} shelves, more customers.<br>
         ${p.level < next.level ? `<span class="muted">🔒 Level ${next.level}</span>` :
@@ -260,6 +323,37 @@
     }
     $('panelBody').innerHTML = h;
   }
+  function renderCloset(force) {
+    const p = myPlayer();
+    if (!p) return;
+    const sig = JSON.stringify([p.money, p.level, p.outfits, p.hat, p.pet, p.badges, p.stats]);
+    if (!force && sig === panelSig) return;
+    panelSig = sig;
+    let h = '<h2>👗 Closet</h2><div class="muted">Buy hats and pets for your character. Your friends will see them!</div>';
+    for (const [slot, title] of [['hat', '🎩 Hats'], ['pet', '🐾 Pets']]) {
+      h += `<h3>${title}</h3><div class="grid">`;
+      h += `<div class="prod ${!p[slot] ? 'hot' : ''}"><div class="ic">🚫</div><div class="nm">None</div><div class="pr">&nbsp;</div>
+        <button class="btn small" data-slot="${slot}" data-wear="">${!p[slot] ? 'Wearing' : 'Take off'}</button></div>`;
+      for (const x of C.OUTFITS.filter((o) => o.slot === slot)) {
+        const owned = p.outfits.includes(x.id), locked = x.level > p.level, on = p[slot] === x.id;
+        h += `<div class="prod ${locked ? 'locked' : ''} ${on ? 'hot' : ''}"><div class="ic">${x.icon}</div><div class="nm">${x.name}</div><div class="pr">&nbsp;</div>
+          ${on ? '<div class="muted">✅ Wearing</div>' : owned ? `<button class="btn small blue" data-slot="${slot}" data-wear="${x.id}">Wear</button>` :
+          locked ? `<div class="muted">🔒 Level ${x.level}</div>` :
+          `<button class="btn small green" data-buy="${x.id}" ${p.money < x.cost ? 'disabled' : ''}>Buy ${money(x.cost)}</button>`}</div>`;
+      }
+      h += '</div>';
+    }
+    h += `<h3>🏅 Badges (${p.badges.length}/${C.BADGES.length})</h3><div class="badges">`;
+    const vals = { ...p.stats, level: p.level, stores: p.stores.length };
+    for (const b of C.BADGES) {
+      const got = p.badges.includes(b.id);
+      const prog = Math.min(b.goal, vals[b.stat] || 0);
+      h += `<div class="badge ${got ? 'got' : ''}"><div class="ic">${b.icon}</div><div><b>${b.name}</b><div class="muted">${b.desc} · reward ${money(b.reward)}</div>
+        ${got ? '<div class="done">✅ Earned</div>' : `<div class="bar"><div style="width:${(prog / b.goal) * 100}%"></div></div><div class="muted">${prog.toLocaleString()} / ${b.goal.toLocaleString()}</div>`}</div></div>`;
+    }
+    h += '</div>';
+    $('panelBody').innerHTML = h;
+  }
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   $('panelBody').addEventListener('change', (e) => {
@@ -270,11 +364,17 @@
     const b = e.target.closest('button');
     if (!b) return;
     const d = b.dataset;
-    if (d.tab) { panelLot = +d.tab; renderPanel(true); }
+    if (d.jump) { const el = document.getElementById('sec-' + d.jump); if (el) el.scrollIntoView({ behavior: 'smooth' }); }
+    else if (d.tab) { panelLot = +d.tab; renderPanel(true); }
     else if (d.order) socket.emit('order', { lot: panelLot, product: d.order, packs: 1 });
     else if (d.hire) socket.emit('hire', { lot: panelLot, kind: d.hire });
     else if ('upgrade' in d) socket.emit('upgrade', { lot: panelLot });
     else if ('auto' in d) socket.emit('autoOrder', { lot: panelLot });
+    else if ('train' in d) socket.emit('train', { lot: panelLot });
+    else if (d.decor) socket.emit('decor', { lot: panelLot, id: d.decor });
+    else if (d.floor !== undefined) socket.emit('floor', { lot: panelLot, i: +d.floor });
+    else if (d.buy) socket.emit('buyOutfit', { id: d.buy });
+    else if (d.wear !== undefined) socket.emit('wear', { slot: d.slot, id: d.wear || null });
     else if ('rename' in d) {
       const name = prompt('New store name:', storeByLot(panelLot).name);
       if (name) socket.emit('rename', { lot: panelLot, name });
@@ -303,7 +403,8 @@
     $('level').textContent = p.level;
     $('xpfill').style.width = Math.min(100, (p.xp / C.xpForLevel(p.level)) * 100) + '%';
     const cat = C.CATEGORIES[snap.trend];
-    $('trend').textContent = `🔥 Trending: ${cat.name}`;
+    $('trend').textContent = snap.rush ? `🚌 RUSH HOUR! ${snap.rush}s · 🔥 ${cat.name}` : `🔥 Trending: ${cat.name}`;
+    $('trend').classList.toggle('rush', !!snap.rush);
     $('goal').textContent = goalText(p);
     const ranked = [...snap.players].sort((a, b) => b.level - a.level || b.money - a.money);
     $('leaders').innerHTML = '<h4>🏆 Street leaders</h4>' + ranked.map((x) =>
@@ -455,7 +556,7 @@
     const owner = snap.players.find((p) => p.id === s.owner);
     const tint = owner ? owner.color : '#ccc';
     // floor
-    ctx.fillStyle = '#fff7fb'; ctx.fillRect(R.x, R.y, R.w, R.h);
+    ctx.fillStyle = C.FLOORS[s.floor] || C.FLOORS[0]; ctx.fillRect(R.x, R.y, R.w, R.h);
     ctx.fillStyle = 'rgba(0,0,0,.035)';
     for (let x = 0; x < R.w; x += 20) for (let y = 0; y < R.h; y += 20) if (((x + y) / 20) % 2 === 0) ctx.fillRect(R.x + x, R.y + y, 20, 20);
     // walls with a door gap
@@ -467,6 +568,8 @@
     ctx.stroke();
     // doormat
     ctx.fillStyle = '#ffb3d9'; ctx.fillRect(L.door.x - 20, frontY - 5, 40, 10);
+    // decorations
+    s.decor.forEach((id, i) => { const spot = L.decorSpots[i]; if (spot) text(C.decorById[id].icon, spot.x, spot.y, 20); });
     // stockroom
     const stockCount = Object.values(s.stock).reduce((a, b) => a + b, 0);
     ctx.fillStyle = '#c99a6b'; roundRect(L.stockroom.x - 22, L.stockroom.y - 14, 44, 28, 5); ctx.fill();
@@ -521,8 +624,9 @@
     const halfW = canvas.width / 2 / cam.z, halfH = canvas.height / 2 / cam.z;
     cam.x = Math.max(halfW - 60, Math.min(C.WORLD_W - halfW + 60, me.x));
     if (halfW * 2 > C.WORLD_W + 120) cam.x = C.WORLD_W / 2;
-    cam.y = Math.max(halfH - 40, Math.min(C.WORLD_H - halfH + 40, me.y));
-    if (halfH * 2 > C.WORLD_H + 80) cam.y = C.WORLD_H / 2;
+    const topPad = 120 / cam.z;
+    cam.y = Math.max(halfH - topPad, Math.min(C.WORLD_H - halfH + 40, me.y - 70));
+    if (halfH * 2 > C.WORLD_H + topPad + 40) cam.y = (C.WORLD_H - topPad + 40) / 2;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#9bd77a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -565,7 +669,12 @@
       const s = isMe ? { x: me.x, y: me.y } : smooth(p.id, p.x, p.y, dt);
       ents.push({ y: s.y, draw: () => {
         if (isMe) { ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.beginPath(); ctx.ellipse(s.x, s.y + 2, 18, 7, 0, 0, 7); ctx.fill(); }
+        if (p.pet) {
+          const pet = smooth('pet:' + p.id, s.x - 24, s.y + 4, dt * 0.35);
+          text(C.outfitById[p.pet].icon, pet.x, pet.y - 10, 22);
+        }
         person(s.x, s.y, p.color, 1.15, { hair: HAIR[hash(p.id) % 6] });
+        if (p.hat) text(C.outfitById[p.hat].icon, s.x, s.y - 44, 20);
         outlinedText(p.name + ' · ' + p.level, s.x, s.y - 52, 13, p.color);
         if (p.chat) bubble(p.chat, s.x, s.y - 78, 13);
       } });
