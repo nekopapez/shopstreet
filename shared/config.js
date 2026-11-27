@@ -130,7 +130,7 @@
   };
 
   // XP needed to go from level L to L+1
-  CONFIG.xpForLevel = (L) => Math.floor(100 * Math.pow(L, 1.6));
+  CONFIG.xpForLevel = (L) => Math.floor(90 * Math.pow(L, 1.95));
 
   CONFIG.productById = {};
   for (const p of CONFIG.PRODUCTS) CONFIG.productById[p.id] = p;
